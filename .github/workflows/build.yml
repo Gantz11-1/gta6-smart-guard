@@ -1,0 +1,85 @@
+name: Build SmartGuard PS5 Payload
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build-ps5:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools (clang, lld, llvm, make, unzip, python3)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make curl unzip python3 binutils file
+
+      - name: Run host unit tests
+        working-directory: src
+        run: |
+          set -o pipefail
+          mkdir -p ../build
+          make test 2>&1 | tee ../build/test-report.txt
+
+      - name: Build XO-safe cave and SmartGuard.elf (PS5 Payload SDK v0.50)
+        working-directory: src
+        run: |
+          set -o pipefail
+          make ps5 2>&1 | tee ../build/build-report.txt
+          make inspect 2>&1 | tee -a ../build/build-report.txt
+          sha256sum ../build/SmartGuard.elf ../build/guard_cave.bin 2>&1 | tee -a ../build/build-report.txt
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartGuard-PS5-ELF
+          path: |
+            build/SmartGuard.elf
+            build/guard_cave.bin
+            build/test-report.txt
+            build/build-report.txt
+            README.md
+          retention-days: 30
+
+      - name: Publish GitHub Release with SmartGuard.elf
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0-b${{ github.run_number }}"
+          gh release create "$TAG" \
+            build/SmartGuard.elf \
+            build/guard_cave.bin \
+            build/test-report.txt \
+            build/build-report.txt \
+            --title "SmartGuard $TAG (PS5 GTA VI 01.002.001 / 01.002.002)" \
+            --notes "Automated build with host unit tests passed and XO-safe cave verified (0 RIP reads)."
+
+      - name: Report build failure log to Issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Build #${{ github.run_number }} failed on commit \`${{ github.sha }}\`."
+            echo ""
+            if [ -f build/test-report.txt ]; then
+              echo "### test-report.txt"
+              echo '```'
+              tail -n 120 build/test-report.txt
+              echo '```'
+            fi
+            if [ -f build/build-report.txt ]; then
+              echo "### build-report.txt"
+              echo '```'
+              tail -n 160 build/build-report.txt
+              echo '```'
+            fi
+          } > /tmp/fail-body.md
+          gh issue create --title "Build failed #${{ github.run_number }}" --body-file /tmp/fail-body.md
