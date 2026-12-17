@@ -1,4 +1,6 @@
+#include "gta6_offsets.h"
 #include "guard_config.h"
+#include "guard_ipc.h"
 #include "guard_logic.h"
 #include "ps5_injector.h"
 
@@ -702,6 +704,33 @@ static void test_flank_formation_and_offscreen_tp(void)
     printf("[PASS] test_flank_formation_and_offscreen_tp\n");
 }
 
+/* [v1.2] Guard against .bss global overwrite & LeonidaLoader/VI-Patch cave collision */
+static void test_memory_layout_coexistence(void)
+{
+    /* Real GTA VI .bss globals end at RVA 0x0E7C54E8; never allocate below 0x0E7C5500. */
+    assert(GTA6_BSS_PAD_MIN >= UINT64_C(0x0E7C54E8));
+    assert(GTA6_BSS_PREF_LO >= UINT64_C(0x0E7C56D0)); /* above VI-Patch hidden settings */
+    assert(GTA6_BSS_PREF_HI <= UINT64_C(0x0E7C6000)); /* below VI-Patch custom radio */
+    assert(sizeof(GuardShared) <= 0x600u);
+
+    /* Simulate 0x0E7C5700..0x0E7C6000 with gta6-flying-cars occupying 0x0E7C5D00..0x0E7C5F80 */
+    size_t bss_span = (size_t)(GTA6_BSS_PREF_HI - GTA6_BSS_PREF_LO);
+    uint8_t bss_buf[0x900];
+    assert(bss_span == sizeof(bss_buf));
+    memset(bss_buf, 0x00, sizeof(bss_buf));
+    memset(bss_buf + (0x0E7C5D00u - 0x0E7C5700u), 0x46, 0x280u); /* flying-cars FlightShared */
+    size_t bss_off = ps5_find_zero_gap(bss_buf, sizeof(bss_buf), sizeof(GuardShared), 16u, 16u);
+    assert(bss_off != (size_t)-1);
+    assert(GTA6_BSS_PREF_LO + bss_off >= UINT64_C(0x0E7C5710));
+    assert(GTA6_BSS_PREF_LO + bss_off + sizeof(GuardShared) <= UINT64_C(0x0E7C5D00));
+
+    /* Preferred .text cave must start strictly past VI-Patch weather fix (0x08F6A400..0x08F6A5FA) */
+    assert(GTA6_CAVE_PREF_START >= UINT64_C(0x08F6A600));
+    assert(GTA6_CAVE_PREF_END <= UINT64_C(0x08F6AE00));
+    assert(GTA6_CAVE_PREF_END - GTA6_CAVE_PREF_START >= 0x800u);
+    printf("[PASS] test_memory_layout_coexistence (GuardShared=%zu B)\n", sizeof(GuardShared));
+}
+
 int main(void)
 {
     test_profile_and_focus_fire();
@@ -712,6 +741,7 @@ int main(void)
     test_low_hp_defensive_and_regen();
     test_auto_driveby_weapon_switch();
     test_flank_formation_and_offscreen_tp();
-    printf("All 8 SmartGuard v1.1 host tests PASSED!\n");
+    test_memory_layout_coexistence();
+    printf("All 9 SmartGuard v1.2 host tests PASSED!\n");
     return 0;
 }

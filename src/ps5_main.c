@@ -89,7 +89,7 @@ static void announce(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(body, sizeof(body), fmt, ap);
     va_end(ap);
-    snprintf(notice.message, sizeof(notice.message), "SmartGuard v1.1 | %s", body);
+    snprintf(notice.message, sizeof(notice.message), "SmartGuard v1.2 | %s", body);
     plog("NOTIFY: %s", body);
     sceKernelSendNotificationRequest(0, &notice, sizeof(notice), 0);
 }
@@ -134,7 +134,7 @@ int main(void)
 
     mkdir(DATA_DIR, 0777);
     g_log_fp = fopen(LOG_PATH, "w");
-    plog("SmartGuard v1.1 starting (PS5 fw=0x%08x)", kernel_get_fw_version());
+    plog("SmartGuard v1.2 starting (PS5 fw=0x%08x)", kernel_get_fw_version());
 
     GuardConfig cfg;
     guard_config_defaults(&cfg);
@@ -158,7 +158,7 @@ int main(void)
                 plog("Attach deferred pid=%d: %s", sess.pid, sess.last_error);
             }
             if (!notified_waiting) {
-                announce("Ready. Start GTA VI story mode (send before LeonidaLoader).");
+                announce("Ready. Load GTA VI story mode (works before/after LeonidaLoader).");
                 notified_waiting = true;
             }
             sleep_ms(1000u);

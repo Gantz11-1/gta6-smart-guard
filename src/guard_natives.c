@@ -43,12 +43,23 @@ static GuardVec3 unpack_vec3(const uint64_t ret[4])
 
 static bool run_batch(GuardNativeCtx *nc, GuardRpcEntry *items, uint32_t count)
 {
-    uint32_t st = 0;
-    bool ok = ps5_injector_exec_batch(nc->sess, items, count, &st);
-    nc->last_batch_status = st;
-    if (!ok)
-        nc->failed_calls++;
-    return ok;
+    if (!items || count == 0u)
+        return false;
+    uint32_t off = 0u;
+    while (off < count) {
+        uint32_t chunk = count - off;
+        if (chunk > GUARD_RPC_BATCH_MAX)
+            chunk = GUARD_RPC_BATCH_MAX;
+        uint32_t st = 0u;
+        bool ok = ps5_injector_exec_batch(nc->sess, items + off, chunk, &st);
+        nc->last_batch_status = st;
+        if (!ok) {
+            nc->failed_calls++;
+            return false;
+        }
+        off += chunk;
+    }
+    return true;
 }
 
 static bool call_one(GuardNativeCtx *nc, GuardRpcEntry *e)
@@ -629,8 +640,8 @@ static void op_apply_guard_profile(void *ctx, GuardGuid ped, GuardGuid group,
 {
     GuardNativeCtx *nc = (GuardNativeCtx *)ctx;
 
-    /* Batch 1 (15 calls): verified GTA VI eCombatAttributes */
-    GuardRpcEntry b1[GUARD_RPC_BATCH_MAX];
+    /* Batch 1 (15 calls, auto-chunked into <= GUARD_RPC_BATCH_MAX): verified GTA VI eCombatAttributes */
+    GuardRpcEntry b1[16];
     uint32_t n1 = 0u;
     add_combat_attr(b1, &n1, ped, GTA6_CA_ALWAYS_EQUIP_BEST_WEAPON, 1);
     add_combat_attr(b1, &n1, ped, GTA6_CA_ALWAYS_FIGHT, 1);
@@ -649,8 +660,8 @@ static void op_apply_guard_profile(void *ctx, GuardGuid ped, GuardGuid group,
     add_combat_attr(b1, &n1, ped, GTA6_CA_USE_VEHICLE_ATTACK, 1);
     run_batch(nc, b1, n1);
 
-    /* Batch 2 (13 calls): stats, flee off, config flags, inventory infinite clip, passenger slot */
-    GuardRpcEntry b2[GUARD_RPC_BATCH_MAX];
+    /* Batch 2 (13 calls, auto-chunked): stats, flee off, config flags, inventory infinite clip, passenger slot */
+    GuardRpcEntry b2[16];
     uint32_t n2 = 0u;
     add_ped_int(b2, &n2, NAT_RVA_SET_PED_COMBAT_ABILITY, ped, cfg->combat_ability);
     add_ped_int(b2, &n2, NAT_RVA_SET_PED_COMBAT_MOVEMENT, ped, cfg->combat_movement);

@@ -44,7 +44,6 @@ _Static_assert(offsetof(Ps5PadData, connected) == 0x4Cu, "Ps5PadData.connected o
 
 typedef int32_t  (*PadReadStateFn)(int32_t handle, Ps5PadData *data);
 typedef int32_t  (*VirtualQueryFn)(const void *addr, int flags, Ps5VirtualQueryInfo *info, size_t size);
-typedef uint64_t (*GetProcessTimeFn)(void);
 typedef void     (*NativeHandlerFn)(ScrNativeCallContext *ctx);
 
 static inline GuardShared *get_shared_ptr(void)
@@ -219,7 +218,7 @@ int32_t PadReadStateHook(int32_t handle, Ps5PadData *data)
         return -1;
 
     int32_t rc = orig(handle, data);
-    if (!s->ready)
+    if (!s->ready || s->magic != GUARD_SHARED_MAGIC || !s->eboot_base)
         return rc;
 
     if (rc == 0 && data && data->connected) {
@@ -235,10 +234,10 @@ int32_t PadReadStateHook(int32_t handle, Ps5PadData *data)
         if (handle == primary) {
             s->pad_buttons = data->buttons;
 
-            uint64_t base = s->eboot_base;
-            if (s->fn_get_process_time)
-                s->now_us = ((GetProcessTimeFn)s->fn_get_process_time)();
+            if (__atomic_exchange_n(&s->in_tick, 1u, __ATOMIC_ACQ_REL) != 0u)
+                return rc;
 
+            uint64_t base = s->eboot_base;
             uint32_t gsf = *(const volatile uint32_t *)(base + GTA6_RVA_GAME_STATE_FLAGS);
             uint64_t ped = *(const volatile uint64_t *)(base + GTA6_RVA_LOCAL_PLAYER_PED);
             uint64_t veh = *(const volatile uint64_t *)(base + GTA6_RVA_LOCAL_PLAYER_VEH);
@@ -250,6 +249,7 @@ int32_t PadReadStateHook(int32_t handle, Ps5PadData *data)
 
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
             s->frame_seq = s->frame_seq + 1u;
+            __atomic_store_n(&s->in_tick, 0u, __ATOMIC_RELEASE);
         }
     }
 

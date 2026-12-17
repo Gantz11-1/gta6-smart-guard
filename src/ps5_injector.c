@@ -42,6 +42,7 @@ size_t ps5_find_zero_gap(const uint8_t *buf, size_t buf_len,
 #include <stdlib.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
+#include <time.h>
 #include <unistd.h>
 
 int sceKernelGetAppInfo(pid_t pid, void *info);
@@ -226,6 +227,7 @@ static bool title_of_pid(pid_t pid, char out[16])
 
 static bool verify_game_version(const Ps5GameSession *s)
 {
+    static pid_t s_logged_pid = -1;
     uint64_t table[16];
     memset(table, 0, sizeof(table));
     if (!raw_read(s, s->eboot_base + GTA6_RVA_CHEAT_TABLE, table, sizeof(table)))
@@ -234,10 +236,13 @@ static bool verify_game_version(const Ps5GameSession *s)
               (table[3] == s->eboot_base + GTA6_RVA_CHEAT_WANTED_UP) &&
               (table[4] == s->eboot_base + GTA6_RVA_CHEAT_WANTED_DOWN) &&
               (table[6] == s->eboot_base + GTA6_RVA_CHEAT_WEATHER);
-    ilog("CheatTable fingerprint pid=%d base=0x%llx -> %s (t2=0x%llx t3=0x%llx)",
-         s->pid, (unsigned long long)s->eboot_base,
-         ok ? "OK (01.002.001/002 eboot matched)" : "MISMATCH (unsupported eboot)",
-         (unsigned long long)table[2], (unsigned long long)table[3]);
+    if (s->pid != s_logged_pid) {
+        s_logged_pid = s->pid;
+        ilog("CheatTable fingerprint pid=%d base=0x%llx -> %s (t2=0x%llx t3=0x%llx)",
+             s->pid, (unsigned long long)s->eboot_base,
+             ok ? "OK (01.002.001/002 eboot matched)" : "MISMATCH (unsupported eboot)",
+             (unsigned long long)table[2], (unsigned long long)table[3]);
+    }
     return ok;
 }
 
@@ -296,52 +301,72 @@ static bool find_gta_process(Ps5GameSession *s)
     return found;
 }
 
+static uint64_t mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000L);
+}
+
+static uint64_t find_zero_rw_in_range(const Ps5GameSession *s, uint64_t rva_lo,
+                                      uint64_t rva_hi, size_t need_bytes)
+{
+    /* Hard safety fence: real GTA VI .bss globals end at 0x0E7C54E8. */
+    if (rva_lo < GTA6_BSS_PAD_MIN || rva_hi <= rva_lo)
+        return 0;
+    size_t span = (size_t)(rva_hi - rva_lo);
+    if (span < need_bytes + 32u)
+        return 0;
+    uint8_t *buf = (uint8_t *)malloc(span);
+    if (!buf)
+        return 0;
+    uint64_t found = 0;
+    if (raw_read(s, s->eboot_base + rva_lo, buf, span)) {
+        size_t gap = ps5_find_zero_gap(buf, span, need_bytes, 16u, 16u);
+        if (gap != (size_t)-1)
+            found = s->eboot_base + rva_lo + (uint64_t)gap;
+    }
+    free(buf);
+    return found;
+}
+
 static uint64_t find_zero_rw_block(const Ps5GameSession *s, size_t need_bytes)
 {
-    uint8_t *probe = (uint8_t *)malloc(need_bytes);
-    if (!probe)
-        return 0;
-
-    uint64_t bss_hi = s->eboot_base + GTA6_BSS_SCAN_HI;
-    uint64_t bss_lo = s->eboot_base + GTA6_BSS_SCAN_LO;
-    for (uint64_t addr = (bss_hi - need_bytes) & ~UINT64_C(0xFF); addr >= bss_lo; addr -= 0x1000u) {
-        if (raw_read(s, addr, probe, need_bytes)) {
-            bool all_zero = true;
-            for (size_t k = 0; k < need_bytes; ++k) {
-                if (probe[k] != 0u) {
-                    all_zero = false;
-                    break;
-                }
-            }
-            if (all_zero) {
-                free(probe);
-                return addr;
-            }
-        }
-    }
-    free(probe);
-    return 0;
+    /* Pass 1: VI-Patch-free & flying-cars-safe window 0x0E7C5700..0x0E7C6000 (low-to-high). */
+    uint64_t addr = find_zero_rw_in_range(s, GTA6_BSS_PREF_LO, GTA6_BSS_PREF_HI, need_bytes);
+    if (addr)
+        return addr;
+    /* Pass 2: upper .bss page-padding fallback (still strictly >= GTA6_BSS_PAD_MIN). */
+    return find_zero_rw_in_range(s, GTA6_BSS_PREF_HI, GTA6_BSS_FALLBACK_HI, need_bytes);
 }
 
 static void reclaim_detached_cave(const Ps5GameSession *s, uint64_t *out_shared)
 {
-    uint64_t bss_hi = s->eboot_base + GTA6_BSS_SCAN_HI;
-    uint64_t bss_lo = s->eboot_base + GTA6_BSS_SCAN_LO;
+    size_t span = (size_t)(GTA6_BSS_FALLBACK_HI - GTA6_BSS_PAD_MIN);
+    if (span < sizeof(GuardShared))
+        return;
+    uint8_t *buf = (uint8_t *)malloc(span);
+    if (!buf)
+        return;
+    if (!raw_read(s, s->eboot_base + GTA6_BSS_PAD_MIN, buf, span)) {
+        free(buf);
+        return;
+    }
+
     const uint64_t img_end = s->eboot_base + GTA6_IMAGE_SIZE;
-    for (uint64_t addr = (bss_hi - sizeof(GuardShared)) & ~UINT64_C(0xFF);
-         addr >= bss_lo; addr -= 0x100u) {
-        uint32_t hdr[4] = {0, 0, 0, 0};
-        if (!raw_read(s, addr, hdr, sizeof(hdr)))
+    for (size_t off = 0; off + sizeof(GuardShared) <= span; off += 16u) {
+        uint32_t magic = 0, ready = 1;
+        memcpy(&magic, buf + off + offsetof(GuardShared, magic), sizeof(magic));
+        memcpy(&ready, buf + off + offsetof(GuardShared, ready), sizeof(ready));
+        if (magic != GUARD_SHARED_MAGIC || ready != 0u)
             continue;
-        if (hdr[0] != GUARD_SHARED_MAGIC || hdr[2] != 0u)
-            continue;
+
         GuardShared old_sh;
-        memset(&old_sh, 0, sizeof(old_sh));
-        if (!raw_read(s, addr, &old_sh, sizeof(old_sh)))
+        memcpy(&old_sh, buf + off, sizeof(old_sh));
+        if (old_sh.eboot_base != s->eboot_base)
             continue;
-        if (old_sh.magic != GUARD_SHARED_MAGIC || old_sh.ready != 0u ||
-            old_sh.eboot_base != s->eboot_base)
-            continue;
+
+        uint64_t addr = s->eboot_base + GTA6_BSS_PAD_MIN + (uint64_t)off;
         if (old_sh.cave_addr >= s->eboot_base &&
             old_sh.cave_size > 0u && old_sh.cave_size <= 16384u &&
             old_sh.cave_addr + old_sh.cave_size <= img_end) {
@@ -360,22 +385,41 @@ static void reclaim_detached_cave(const Ps5GameSession *s, uint64_t *out_shared)
             *out_shared = addr;
         break;
     }
+    free(buf);
+}
+
+static uint64_t find_zero_code_in_range(const Ps5GameSession *s, uint64_t rva_lo,
+                                        uint64_t rva_hi, size_t need_bytes)
+{
+    if (rva_hi <= rva_lo)
+        return 0;
+    size_t scan_len = (size_t)(rva_hi - rva_lo);
+    if (scan_len < need_bytes + 32u)
+        return 0;
+    uint8_t *buf = (uint8_t *)malloc(scan_len);
+    if (!buf)
+        return 0;
+    uint64_t found = 0;
+    if (raw_read(s, s->eboot_base + rva_lo, buf, scan_len)) {
+        size_t gap = ps5_find_zero_gap(buf, scan_len, need_bytes, 16u, 16u);
+        if (gap != (size_t)-1)
+            found = s->eboot_base + rva_lo + (uint64_t)gap;
+    }
+    free(buf);
+    return found;
 }
 
 static uint64_t find_zero_code_cave(const Ps5GameSession *s, size_t need_bytes)
 {
-    size_t scan_len = (size_t)(GTA6_CAVE_SCAN_END - GTA6_CAVE_SCAN_START);
-    uint8_t *buf = (uint8_t *)malloc(scan_len);
-    if (buf) {
-        if (raw_read(s, s->eboot_base + GTA6_CAVE_SCAN_START, buf, scan_len)) {
-            size_t gap = ps5_find_zero_gap(buf, scan_len, need_bytes, 16u, 16u);
-            if (gap != (size_t)-1) {
-                free(buf);
-                return s->eboot_base + GTA6_CAVE_SCAN_START + (uint64_t)gap;
-            }
-        }
-        free(buf);
-    }
+    /* Pass 1: Preferred gap 0x08F6A600..0x08F6AE00 (clear of weather fix & upper VI-Patches). */
+    uint64_t pref = find_zero_code_in_range(s, GTA6_CAVE_PREF_START, GTA6_CAVE_PREF_END, need_bytes);
+    if (pref)
+        return pref;
+
+    /* Pass 2: Full verified .text tail scan 0x08F6A000..0x08F6C000. */
+    uint64_t full = find_zero_code_in_range(s, GTA6_CAVE_SCAN_START, GTA6_CAVE_SCAN_END, need_bytes);
+    if (full)
+        return full;
 
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_VMMAP, s->pid};
     size_t vm_sz = 0;
@@ -417,28 +461,17 @@ static uint64_t find_zero_code_cave(const Ps5GameSession *s, size_t need_bytes)
     return found;
 }
 
-static uint64_t resolve_target_proc_time(pid_t pid)
-{
-    static const char *const libs[] = {
-        "libkernel_web.sprx", "libkernel.sprx", "libkernel_sys.sprx"
-    };
-    for (size_t i = 0; i < sizeof(libs) / sizeof(libs[0]); ++i) {
-        uint32_t h = 0;
-        if (kernel_dynlib_handle(pid, libs[i], &h) == 0) {
-            intptr_t fn = kernel_dynlib_dlsym(pid, h, "sceKernelGetProcessTime");
-            if (fn > 0)
-                return (uint64_t)fn;
-        }
-    }
-    return 0;
-}
-
 bool ps5_injector_find_and_attach(Ps5GameSession *s)
 {
+    static pid_t s_story_pid = -1;
+    static uint64_t s_story_since_ms = 0u;
+
     memset(s, 0, sizeof(*s));
     s->pid = -1;
 
     if (!find_gta_process(s)) {
+        s_story_pid = -1;
+        s_story_since_ms = 0u;
         snprintf(s->last_error, sizeof(s->last_error),
                  "Waiting for GTA VI (%s %s).", GTA6_TITLE_ID, GTA6_VERSION_LABEL);
         return false;
@@ -451,20 +484,18 @@ bool ps5_injector_find_and_attach(Ps5GameSession *s)
         return false;
     }
 
-    ilog("Found GTA VI pid=%d eboot=0x%llx cr3=0x%llx got_pad=0x%llx",
-         s->pid, (unsigned long long)s->eboot_base,
-         (unsigned long long)s->cr3, (unsigned long long)cur_got);
-
     uint64_t cave_addr = 0;
     uint64_t shared_addr = 0;
     uint64_t orig_pad = cur_got;
+    bool hot_reinject = false;
 
     /* Clean hot re-injection if GOT already points to our previous SGRD cave */
     if (cur_got >= s->eboot_base && cur_got < s->eboot_base + GTA6_IMAGE_SIZE) {
         uint64_t prev_cave = cur_got - GUARD_CAVE_PAD_HOOK_OFF;
         uint64_t prev_shared_addr = 0;
         if (raw_read(s, prev_cave + GUARD_CAVE_SHARED_IMM_OFF, &prev_shared_addr, sizeof(prev_shared_addr)) &&
-            prev_shared_addr >= s->eboot_base && prev_shared_addr < s->eboot_base + GTA6_IMAGE_SIZE) {
+            prev_shared_addr >= s->eboot_base + GTA6_BSS_PAD_MIN &&
+            prev_shared_addr < s->eboot_base + GTA6_IMAGE_SIZE) {
             GuardShared prev_shared;
             memset(&prev_shared, 0, sizeof(prev_shared));
             if (raw_read(s, prev_shared_addr, &prev_shared, sizeof(prev_shared)) &&
@@ -481,9 +512,59 @@ bool ps5_injector_find_and_attach(Ps5GameSession *s)
                 if (prev_shared.cave_size >= GUARD_CAVE_BLOB_SIZE)
                     cave_addr = prev_cave;
                 shared_addr = prev_shared_addr;
+                hot_reinject = true;
             }
         }
     }
+
+    /*
+     * Do NOT touch GTA VI memory during boot / loading screen!
+     * Wait until story mode free-roam is active (GameStateFlags == 0x30003 and valid CPed*),
+     * then settle 2.5s so co-mods (e.g. LeonidaLoader + VI-Patch weather fix) finish patching first.
+     */
+    if (!hot_reinject) {
+        uint32_t gsf = 0;
+        uint64_t ped = 0;
+        bool rd_ok = raw_read(s, s->eboot_base + GTA6_RVA_GAME_STATE_FLAGS, &gsf, sizeof(gsf)) &&
+                     raw_read(s, s->eboot_base + GTA6_RVA_LOCAL_PLAYER_PED, &ped, sizeof(ped));
+        if (!rd_ok || gsf != GTA6_GAME_STATE_FREE_ROAM || ped < UINT64_C(0x100000)) {
+            if (s_story_pid == s->pid) {
+                s_story_pid = -1;
+                s_story_since_ms = 0u;
+            }
+            snprintf(s->last_error, sizeof(s->last_error),
+                     "Waiting for story mode (gsf=0x%x ped=0x%llx).",
+                     gsf, (unsigned long long)ped);
+            return false;
+        }
+
+        uint64_t now_ms = mono_ms();
+        if (s_story_pid != s->pid) {
+            s_story_pid = s->pid;
+            s_story_since_ms = now_ms;
+            ilog("Story mode active (pid=%d gsf=0x%x ped=0x%llx); settling 2.5s for co-mods...",
+                 s->pid, gsf, (unsigned long long)ped);
+            snprintf(s->last_error, sizeof(s->last_error),
+                     "Settling 2.5s in story mode for co-mods.");
+            return false;
+        }
+        if (now_ms < s_story_since_ms + 2500u) {
+            snprintf(s->last_error, sizeof(s->last_error),
+                     "Settling 2.5s in story mode for co-mods.");
+            return false;
+        }
+
+        /* Re-read GOT_scePadReadState after settle so we chain LeonidaLoader cleanly if it hooked. */
+        if (!raw_read(s, got_slot, &cur_got, sizeof(cur_got)) || cur_got < UINT64_C(0x100000)) {
+            set_err(s, "GOT_scePadReadState unreadable after settle (0x%llx).", (unsigned long long)cur_got);
+            return false;
+        }
+        orig_pad = cur_got;
+    }
+
+    ilog("Found GTA VI pid=%d eboot=0x%llx cr3=0x%llx got_pad=0x%llx",
+         s->pid, (unsigned long long)s->eboot_base,
+         (unsigned long long)s->cr3, (unsigned long long)orig_pad);
 
     if (!cave_addr) {
         reclaim_detached_cave(s, &shared_addr);
@@ -496,15 +577,21 @@ bool ps5_injector_find_and_attach(Ps5GameSession *s)
     if (!shared_addr) {
         shared_addr = find_zero_rw_block(s, sizeof(GuardShared));
         if (!shared_addr) {
-            set_err(s, "No free %zu-byte RW .bss block found in eboot.bin.", sizeof(GuardShared));
+            set_err(s, "No free %zu-byte zero slot in .bss tail (0x%llx..0x%llx).",
+                    sizeof(GuardShared),
+                    (unsigned long long)GTA6_BSS_PREF_LO,
+                    (unsigned long long)GTA6_BSS_FALLBACK_HI);
             return false;
         }
     }
 
-    uint64_t fn_time = resolve_target_proc_time(s->pid);
-    ilog("Installing XO cave @ 0x%llx (%u B), shared @ 0x%llx (%zu B), origPad=0x%llx",
-         (unsigned long long)cave_addr, GUARD_CAVE_BLOB_SIZE,
-         (unsigned long long)shared_addr, sizeof(GuardShared),
+    ilog("Installing XO cave @ 0x%llx (RVA +0x%llx, %u B), shared @ 0x%llx (RVA +0x%llx, %zu B), origPad=0x%llx",
+         (unsigned long long)cave_addr,
+         (unsigned long long)(cave_addr - s->eboot_base),
+         GUARD_CAVE_BLOB_SIZE,
+         (unsigned long long)shared_addr,
+         (unsigned long long)(shared_addr - s->eboot_base),
+         sizeof(GuardShared),
          (unsigned long long)orig_pad);
 
     GuardShared init_shared;
@@ -516,7 +603,6 @@ bool ps5_injector_find_and_attach(Ps5GameSession *s)
     init_shared.cave_addr = cave_addr;
     init_shared.eboot_base = s->eboot_base;
     init_shared.orig_pad_read_state = orig_pad;
-    init_shared.fn_get_process_time = fn_time;
     init_shared.primary_pad_handle = -1;
 
     if (!raw_write(s, shared_addr, &init_shared, sizeof(init_shared))) {

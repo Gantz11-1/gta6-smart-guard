@@ -10,12 +10,12 @@
  */
 
 #define GUARD_SHARED_MAGIC     UINT32_C(0x53475244) /* "SGRD" */
-#define GUARD_CAVE_VERSION     UINT32_C(1)
+#define GUARD_CAVE_VERSION     UINT32_C(2)
 #define GUARD_SHARED_SENTINEL  UINT64_C(0x534D415254475244) /* "SMARTGRD" */
 
-#define GUARD_VMA_CACHE_SIZE   16u
+#define GUARD_VMA_CACHE_SIZE   8u
 #define GUARD_RPC_MAX_ARGS     12u
-#define GUARD_RPC_BATCH_MAX    16u
+#define GUARD_RPC_BATCH_MAX    8u
 
 /* DualSense ScePadData.buttons bitmask constants */
 #define PS5_BTN_L1             UINT32_C(0x00000400)
@@ -78,7 +78,7 @@ typedef struct {
 } GuardRpcBatch;
 
 /*
- * Lives in zeroed RW .bss space inside eboot.bin.
+ * Lives in verified-zero .bss page padding inside eboot.bin (RVA >= 0x0E7C5500).
  * All cave state, diagnostics, RPC buffers, and scratch out-params live here.
  */
 typedef struct {
@@ -89,17 +89,17 @@ typedef struct {
     uint64_t          cave_addr;            /* +0x10 */
     uint64_t          eboot_base;           /* +0x18 */
     uint64_t          orig_pad_read_state;  /* +0x20 */
-    uint64_t          fn_get_process_time;  /* +0x28 */
 
+    volatile uint32_t in_tick;              /* atomic re-entrancy guard */
     volatile uint32_t frame_seq;            /* incremented every primary pad poll */
     volatile uint32_t in_gameplay;          /* 1 when GameStateFlags == FREE_ROAM && ped != NULL */
     volatile uint32_t pad_buttons;          /* latest buttons from primary pad */
     volatile int32_t  primary_pad_handle;   /* -1 until first connected pad */
-    volatile uint64_t now_us;               /* process time in microseconds */
+    uint32_t          _pad0;
     volatile uint64_t local_ped_ptr;        /* latest CPed* */
     volatile uint64_t local_veh_ptr;        /* latest CVehicle* */
 
-    /* Diagnostics for first-run verification on PS5 */
+    /* Diagnostics for runtime verification on PS5 */
     volatile uint64_t last_tls_holder;
     volatile uint64_t last_borrowed_thread;
     volatile uint32_t rpc_ok_count;
@@ -115,5 +115,6 @@ typedef struct {
 
 _Static_assert(offsetof(GuardShared, magic) == 0x00u, "magic offset");
 _Static_assert(offsetof(GuardShared, ready) == 0x08u, "ready offset");
+_Static_assert(sizeof(GuardShared) <= 0x600u, "GuardShared must fit in 1536 bytes of .bss tail padding");
 
 #endif /* GUARD_IPC_H */

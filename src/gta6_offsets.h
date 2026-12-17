@@ -42,13 +42,27 @@
 #define GTA6_SCR_THREAD_STATE_OFF        0x34Cu               /* u8 == 7 means killed */
 #define GTA6_PS5_TLS_SCR_HOLDER_OFF      384u                 /* [fs:0 - 384] -> ScrThreadHolder* */
 
-/* Dynamic zero-gap code cave scan range in eboot.bin .text tail */
+/*
+ * Dynamic zero-gap code cave scan ranges in eboot.bin .text tail (0x08F692DC..0x08F6C000).
+ * VI-Patch / LeonidaLoader weather fix uses 0x08F6A400..0x08F6A5FA.
+ * Preferred gap 0x08F6A600..0x08F6AE00 (2,048 B) avoids weather fix and upper VI-Patch caves.
+ */
+#define GTA6_CAVE_PREF_START             UINT64_C(0x08F6A600)
+#define GTA6_CAVE_PREF_END               UINT64_C(0x08F6AE00)
 #define GTA6_CAVE_SCAN_START             UINT64_C(0x08F6A000)
 #define GTA6_CAVE_SCAN_END               UINT64_C(0x08F6C000)
 
-/* Dynamic zero RW block scan range in eboot.bin .bss (below VI-Patch 0xE7C7xxx) */
-#define GTA6_BSS_SCAN_LO                 UINT64_C(0x0E7B0000)
-#define GTA6_BSS_SCAN_HI                 UINT64_C(0x0E7C5800)
+/*
+ * Verified .bss page-padding tail in eboot.bin (01.002.001 / 01.002.002):
+ * Real game .bss globals end at RVA 0x0E7C54E8; NEVER write below GTA6_BSS_PAD_MIN.
+ * Primary window 0x0E7C5700..0x0E7C6000 (2,304 B) sits cleanly above VI-Patch's
+ * 0x0E7C5500..0x0E7C56D0 and below 0x0E7C6000..0x0E7C7F90, while leaving
+ * 0x0E7C5D00..0x0E7C6000 free for gta6-flying-cars when scanning low-to-high.
+ */
+#define GTA6_BSS_PAD_MIN                 UINT64_C(0x0E7C5500)
+#define GTA6_BSS_PREF_LO                 UINT64_C(0x0E7C5700)
+#define GTA6_BSS_PREF_HI                 UINT64_C(0x0E7C6000)
+#define GTA6_BSS_FALLBACK_HI             UINT64_C(0x0E7C7E00)
 
 /* -------------------------------------------------------------------------- */
 /* Verified PS5 01.002.001 / 01.002.002 Script Native Handler RVAs            */
