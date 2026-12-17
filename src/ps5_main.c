@@ -89,7 +89,7 @@ static void announce(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(body, sizeof(body), fmt, ap);
     va_end(ap);
-    snprintf(notice.message, sizeof(notice.message), "SmartGuard v1.0 | %s", body);
+    snprintf(notice.message, sizeof(notice.message), "SmartGuard v1.1 | %s", body);
     plog("NOTIFY: %s", body);
     sceKernelSendNotificationRequest(0, &notice, sizeof(notice), 0);
 }
@@ -134,7 +134,7 @@ int main(void)
 
     mkdir(DATA_DIR, 0777);
     g_log_fp = fopen(LOG_PATH, "w");
-    plog("SmartGuard v1.0 starting (PS5 fw=0x%08x)", kernel_get_fw_version());
+    plog("SmartGuard v1.1 starting (PS5 fw=0x%08x)", kernel_get_fw_version());
 
     GuardConfig cfg;
     guard_config_defaults(&cfg);
@@ -242,10 +242,12 @@ int main(void)
             }
 
             if (now - last_heartbeat_ms >= 15000u) {
-                plog("Status: in_game=%u enabled=%d guards=%u upg=%u warps=%u tp=%u unstuck=%u focus=%u rpc_ok=%u rpc_err=%u",
+                plog("Status: in_game=%u enabled=%d guards=%u upg=%u warps=%u tp=%u unstuck=%u offtp=%u focus=%u defend=%u defsw=%u regen=%u wpn=%u rpc_ok=%u rpc_err=%u",
                      sh.in_gameplay, cfg.enabled ? 1 : 0, rt.active_guard_count,
                      rt.upgrades_applied, rt.vehicle_warps, rt.distance_teleports,
-                     rt.unstuck_teleports, rt.focus_orders, sh.rpc_ok_count, sh.rpc_err_count);
+                     rt.unstuck_teleports, rt.offscreen_teleports, rt.focus_orders,
+                     rt.defend_orders, rt.defensive_switches, rt.regen_ticks,
+                     rt.weapon_switches, sh.rpc_ok_count, sh.rpc_err_count);
                 last_heartbeat_ms = now;
             }
 

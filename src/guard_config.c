@@ -19,6 +19,13 @@ void guard_config_defaults(GuardConfig *cfg)
     cfg->infinite_clips       = true;
     cfg->assist_on_aim        = false; /* hold fire until shooting unless turned on */
     cfg->assist_on_shoot      = true;
+    cfg->defend_player_on_hit = true;
+    cfg->low_hp_defensive_pct = 40;
+    cfg->regen_out_of_combat  = true;
+    cfg->auto_driveby_weapon  = true;
+    cfg->group_formation      = 3;     /* flank / line formation */
+    cfg->formation_spacing_m  = 2.5f;
+    cfg->offscreen_tp_only    = true;
     cfg->max_combat_leash_m   = 35.0f;
     cfg->veh_warp_dist_m      = 26.0f;
     cfg->veh_warp_speed_mps   = 8.0f;
@@ -104,6 +111,20 @@ void guard_config_parse_text(GuardConfig *cfg, const char *text)
             cfg->assist_on_aim = (atoi(v) != 0);
         } else if (strcmp(k, "assist_on_shoot") == 0) {
             cfg->assist_on_shoot = (atoi(v) != 0);
+        } else if (strcmp(k, "defend_player_on_hit") == 0) {
+            cfg->defend_player_on_hit = (atoi(v) != 0);
+        } else if (strcmp(k, "low_hp_defensive_pct") == 0) {
+            cfg->low_hp_defensive_pct = clamp_i(atoi(v), 0, 80);
+        } else if (strcmp(k, "regen_out_of_combat") == 0) {
+            cfg->regen_out_of_combat = (atoi(v) != 0);
+        } else if (strcmp(k, "auto_driveby_weapon") == 0) {
+            cfg->auto_driveby_weapon = (atoi(v) != 0);
+        } else if (strcmp(k, "group_formation") == 0) {
+            cfg->group_formation = clamp_i(atoi(v), 0, 4);
+        } else if (strcmp(k, "formation_spacing_m") == 0) {
+            cfg->formation_spacing_m = clamp_f((float)atof(v), 1.2f, 8.0f);
+        } else if (strcmp(k, "offscreen_tp_only") == 0) {
+            cfg->offscreen_tp_only = (atoi(v) != 0);
         } else if (strcmp(k, "max_combat_leash_m") == 0) {
             cfg->max_combat_leash_m = clamp_f((float)atof(v), 12.0f, 120.0f);
         } else if (strcmp(k, "veh_warp_dist_m") == 0) {
@@ -150,13 +171,13 @@ bool guard_config_write_default_file(const char *path)
     if (!fp)
         return false;
     static const char kDefaultText[] =
-        "# SmartGuard v1.0 - GTA VI PS5 Bodyguard AI Enhancer\n"
+        "# SmartGuard v1.1 - GTA VI PS5 Bodyguard AI Enhancer\n"
         "# Edits reload automatically every 3 seconds (no restart needed).\n"
         "# In-game toggle: L1 + R1 + D-Pad Down\n"
         "\n"
         "enabled=1\n"
         "\n"
-        "# [1] Combat & Cover Profile (Partner-grade)\n"
+        "# [1] Combat, Cover & Survival Profile (Partner-grade)\n"
         "accuracy=92\n"
         "shoot_rate=110\n"
         "combat_ability=2\n"
@@ -164,21 +185,29 @@ bool guard_config_write_default_file(const char *path)
         "combat_range=2\n"
         "perfect_accuracy=0\n"
         "infinite_clips=1\n"
+        "low_hp_defensive_pct=40\n"
+        "regen_out_of_combat=1\n"
         "\n"
-        "# [2] Focus-Fire Coordination\n"
-        "# assist_on_shoot=1: guards focus your aimed enemy as soon as you fire\n"
-        "# assist_on_aim=1:   guards immediately engage whoever you aim at (even without firing)\n"
+        "# [2] Focus-Fire & Auto-Defend Coordination\n"
+        "# assist_on_shoot=1:      guards focus your aimed enemy as soon as you fire\n"
+        "# assist_on_aim=1:        guards immediately engage whoever you aim at\n"
+        "# defend_player_on_hit=1: guards counter-attack whoever damages you\n"
         "assist_on_shoot=1\n"
         "assist_on_aim=0\n"
+        "defend_player_on_hit=1\n"
         "max_combat_leash_m=35\n"
         "\n"
-        "# [3] Fast Passenger Boarding & High-Speed Anti-Drop\n"
+        "# [3] Fast Passenger Boarding, Anti-Drop & Drive-By Weapon\n"
         "veh_warp_dist_m=26\n"
         "veh_warp_speed_mps=8\n"
         "veh_enter_timeout_ms=4500\n"
         "sync_vehicle_exit=1\n"
+        "auto_driveby_weapon=1\n"
         "\n"
-        "# [4] On-Foot Catch-Up & Wall-Unstuck Teleport\n"
+        "# [4] Flank Formation, Offscreen Catch-Up & Wall-Unstuck\n"
+        "group_formation=3\n"
+        "formation_spacing_m=2.5\n"
+        "offscreen_tp_only=1\n"
         "foot_tp_dist_m=38\n"
         "stuck_min_dist_m=10\n"
         "stuck_timeout_ms=4500\n"

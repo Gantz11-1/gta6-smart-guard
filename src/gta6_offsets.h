@@ -68,6 +68,12 @@
 #define NAT_RVA_GET_ENTITY_SPEED                   UINT64_C(0x06B5C270) /* (Entity) -> float */
 #define NAT_RVA_GET_OFFSET_FROM_ENTITY_WORLD       UINT64_C(0x06B73DC0) /* (Entity, Vec3) -> Vec3 */
 #define NAT_RVA_SET_ENTITY_COORDS_NO_OFFSET        UINT64_C(0x06B69AE0) /* (Entity, Vec3, bool, bool, int, float) */
+#define NAT_RVA_GET_ENTITY_HEALTH                  UINT64_C(0x06B5D3F0) /* (Entity) -> int32 */
+#define NAT_RVA_GET_ENTITY_MAX_HEALTH              UINT64_C(0x06B62670) /* (Entity) -> int32 */
+#define NAT_RVA_SET_ENTITY_HEALTH                  UINT64_C(0x06B5E690) /* (Entity, i32, Entity inst, bool, bool) */
+#define NAT_RVA_HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED UINT64_C(0x06B6FBF0) /* (Entity) -> bool */
+#define NAT_RVA_HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY  UINT64_C(0x06B6FCF0) /* (Entity, Entity, bool, bool) -> bool */
+#define NAT_RVA_CLEAR_ENTITY_LAST_DAMAGE_ENTITY    UINT64_C(0x06B6DC80) /* (Entity) -> void */
 
 /* PED / GROUP */
 #define NAT_RVA_GET_PED_GROUP_INDEX                UINT64_C(0x06C3DC40) /* (Ped) -> Group */
@@ -75,10 +81,12 @@
 #define NAT_RVA_GET_PED_AS_GROUP_MEMBER            UINT64_C(0x06C446B0) /* (Group, int) -> Ped */
 #define NAT_RVA_IS_PED_GROUP_MEMBER                UINT64_C(0x06C3E330) /* (Ped, Group, int) -> bool */
 #define NAT_RVA_SET_GROUP_SEPARATION_RANGE         UINT64_C(0x06C52FE0) /* (Group, float) */
+#define NAT_RVA_SET_GROUP_FORMATION                UINT64_C(0x06C41980) /* (Group, int) */
+#define NAT_RVA_SET_GROUP_FORMATION_SPACING        UINT64_C(0x06C55660) /* (Group, float, float, float) */
 #define NAT_RVA_SET_PED_CAN_TP_TO_GROUP_LEADER     UINT64_C(0x06C62F70) /* (Ped, Group, bool) */
 #define NAT_RVA_SET_PED_GROUP_PASSENGER_INDEX      UINT64_C(0x06AF59D0) /* (Ped, int) */
 
-/* PED / COMBAT & STATE */
+/* PED / COMBAT, HEALTH, ARMOUR & STATE */
 #define NAT_RVA_IS_PED_DEAD_OR_DYING               UINT64_C(0x06C3DF50) /* (Ped, int) -> bool */
 #define NAT_RVA_IS_PED_ON_FOOT                     UINT64_C(0x06C35ED0) /* (Ped) -> bool */
 #define NAT_RVA_IS_PED_RAGDOLL                     UINT64_C(0x06C374D0) /* (Ped) -> bool */
@@ -87,6 +95,11 @@
 #define NAT_RVA_IS_PED_SITTING_IN_ANY_VEHICLE      UINT64_C(0x06AF26F0) /* (Ped) -> bool */
 #define NAT_RVA_IS_PED_GETTING_INTO_A_VEHICLE      UINT64_C(0x06AF2460) /* (Ped) -> bool */
 #define NAT_RVA_GET_VEHICLE_PED_IS_USING           UINT64_C(0x06AEEB50) /* (Ped, int) -> Vehicle */
+#define NAT_RVA_GET_PED_MAX_HEALTH                 UINT64_C(0x06C3C8E0) /* (Ped) -> int32 */
+#define NAT_RVA_GET_PED_TOTAL_ARMOUR               UINT64_C(0x06C40D20) /* (Ped) -> float (6-zone sum) */
+#define NAT_RVA_FORCE_SET_PED_ARMOUR_ON_BODY_PART  UINT64_C(0x06C50880) /* (Ped, float, i32 zone, bool dmgMode) */
+#define NAT_RVA_GET_CLOSEST_PED                    UINT64_C(0x06C385B0) /* (Vec3, f32, b, b, Ped*, b, b, i32, i32) -> bool */
+#define NAT_RVA_GET_MELEE_TARGET_FOR_PED           UINT64_C(0x06C46CA0) /* (Ped) -> Ped */
 #define NAT_RVA_SET_PED_COMBAT_ATTRIBUTES          UINT64_C(0x06B2FDA0) /* (Ped, int, int) */
 #define NAT_RVA_SET_PED_COMBAT_ABILITY             UINT64_C(0x06B2E990) /* (Ped, int) */
 #define NAT_RVA_SET_PED_COMBAT_MOVEMENT            UINT64_C(0x06B2F1E0) /* (Ped, int) */
@@ -99,6 +112,16 @@
 #define NAT_RVA_SET_PED_INTO_VEHICLE               UINT64_C(0x06AED140) /* (Ped, Vehicle, int) */
 #define NAT_RVA_REGISTER_HATED_TARGETS_AROUND_PED  UINT64_C(0x06B32640) /* (Ped, float, bool) */
 
+/* WEAPON */
+#define NAT_RVA_GET_CURRENT_PED_WEAPON             UINT64_C(0x06D7D7E0) /* (Ped, u32*, i32, bool) -> bool */
+#define NAT_RVA_GET_BEST_PED_WEAPON                UINT64_C(0x06D79E20) /* (Ped, bool, bool) -> u32 */
+#define NAT_RVA_GET_BEST_PED_WEAPON_IN_GROUP       UINT64_C(0x06D83EA0) /* (Ped, u32 group, i32, i32) -> u32 */
+#define NAT_RVA_SET_CURRENT_PED_WEAPON             UINT64_C(0x06D7EBC0) /* (Ped, u32, bool, i32, bool, bool, i32) */
+#define NAT_RVA_SET_PED_INFINITE_AMMO_CLIP         UINT64_C(0x06D83800) /* (Ped, bool) */
+
+/* CAMERA */
+#define NAT_RVA_IS_SPHERE_VISIBLE                  UINT64_C(0x06B19990) /* (Vec3, float) -> bool */
+
 /* VEHICLE */
 #define NAT_RVA_GET_VEHICLE_MAX_PASSENGERS         UINT64_C(0x06DAB1D0) /* (Vehicle) -> int */
 #define NAT_RVA_IS_VEHICLE_SEAT_FREE               UINT64_C(0x06D97C60) /* (Vehicle, int) -> bool */
@@ -109,7 +132,17 @@
 #define NAT_RVA_TASK_LEAVE_VEHICLE                 UINT64_C(0x06D25E90) /* (Ped, Veh, int, Entity, int, int) */
 #define NAT_RVA_TASK_GO_TO_ENTITY                  UINT64_C(0x06D219A0) /* (Ped, Entity, int, float, float) */
 #define NAT_RVA_TASK_COMBAT_PED                    UINT64_C(0x06D1BF30) /* (Ped, Entity, int, int, int, int) */
-#define NAT_RVA_CLEAR_PED_TASKS                    UINT64_C(0x06D1DB30) /* (Ped, bool, int) */
+#define NAT_RVA_CLEAR_PED_TASKS                    UINT64_C(0x06D1DB30) /* (Ped, bool) */
+
+/* -------------------------------------------------------------------------- */
+/* Verified GTA VI (1.0.2.1 / 1.0.2.2) Weapon & Weapon Group JOAAT32 Hashes   */
+/* Source: letilav0/VISE explosions-radio-weapons-1.0.2.1.md (MIT)            */
+/* -------------------------------------------------------------------------- */
+
+#define GTA6_WEAPON_UNARMED                        UINT32_C(0xA2719263)
+#define GTA6_WPN_GROUP_SMG                         UINT32_C(0xC6E9A5C5)
+#define GTA6_WPN_GROUP_PISTOL                      UINT32_C(0x18D5FA97)
+#define GTA6_WPN_GROUP_REVOLVER                    UINT32_C(0xBE5B8969)
 
 /* -------------------------------------------------------------------------- */
 /* Verified GTA VI (1.0.2.1 / 1.0.2.2) eCombatAttributes & ePedConfigFlags    */

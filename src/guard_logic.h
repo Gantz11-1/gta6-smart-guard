@@ -47,6 +47,7 @@ typedef struct {
     GuardGuid (*get_ped_as_group_member)(void *ctx, GuardGuid group, int idx);
     bool      (*is_ped_group_member)(void *ctx, GuardGuid ped, GuardGuid group);
     void      (*set_group_separation_range)(void *ctx, GuardGuid group, float range);
+    void      (*set_group_formation)(void *ctx, GuardGuid group, int formation, float spacing_m);
 
     bool      (*does_entity_exist)(void *ctx, GuardGuid e);
     bool      (*is_entity_a_ped)(void *ctx, GuardGuid e);
@@ -59,6 +60,30 @@ typedef struct {
     bool      (*is_ped_sitting_in_any_vehicle)(void *ctx, GuardGuid ped);
     bool      (*is_ped_getting_into_vehicle)(void *ctx, GuardGuid ped);
     GuardGuid (*get_vehicle_ped_is_using)(void *ctx, GuardGuid ped);
+
+    /* [v1.1] Damage / attacker detection */
+    bool      (*has_entity_been_damaged_by_any_ped)(void *ctx, GuardGuid e);
+    bool      (*has_entity_been_damaged_by_entity)(void *ctx, GuardGuid victim, GuardGuid attacker);
+    void      (*clear_entity_last_damage)(void *ctx, GuardGuid e);
+    GuardGuid (*get_melee_target_for_ped)(void *ctx, GuardGuid ped);
+    bool      (*get_closest_ped)(void *ctx, GuardVec3 pos, float radius, GuardGuid *out_ped);
+
+    /* [v1.1] Health, 6-zone armour & defensive combat movement */
+    int32_t   (*get_entity_health)(void *ctx, GuardGuid e);
+    int32_t   (*get_ped_max_health)(void *ctx, GuardGuid ped);
+    void      (*set_entity_health)(void *ctx, GuardGuid e, int32_t hp);
+    float     (*get_ped_total_armour)(void *ctx, GuardGuid ped);
+    void      (*set_ped_total_armour)(void *ctx, GuardGuid ped, float total_armour);
+    void      (*set_ped_combat_movement)(void *ctx, GuardGuid ped, int32_t movement);
+
+    /* [v1.1] Drive-by weapon switching */
+    uint32_t  (*get_current_ped_weapon)(void *ctx, GuardGuid ped);
+    uint32_t  (*get_best_driveby_weapon)(void *ctx, GuardGuid ped);
+    uint32_t  (*get_best_ped_weapon)(void *ctx, GuardGuid ped);
+    void      (*set_current_ped_weapon)(void *ctx, GuardGuid ped, uint32_t wpn_hash);
+
+    /* [v1.1] Camera visibility check for offscreen catch-up TP */
+    bool      (*is_sphere_visible)(void *ctx, GuardVec3 pos, float radius);
 
     int       (*get_vehicle_max_passengers)(void *ctx, GuardGuid veh);
     bool      (*is_vehicle_seat_free)(void *ctx, GuardGuid veh, int seat);
@@ -105,6 +130,16 @@ typedef struct {
     GuardGuid last_focus_target;
     uint64_t  last_focus_ms;
     uint64_t  last_leash_ms;
+
+    /* [v1.1] Survival & weapon state */
+    bool      defensive_mode;
+    int32_t   last_hp;
+    uint64_t  last_combat_ms;
+    uint64_t  last_health_check_ms;
+    uint64_t  last_regen_ms;
+
+    bool      in_driveby_weapon_mode;
+    uint32_t  saved_foot_weapon;
 } GuardSlot;
 
 typedef struct {
@@ -115,6 +150,7 @@ typedef struct {
 
     bool      prev_player_in_veh;
     GuardGuid last_player_veh;
+    int32_t   last_player_hp;
 
     GuardSlot slots[GUARD_MAX_TRACKED];
 
@@ -125,7 +161,12 @@ typedef struct {
     uint32_t  vehicle_dismounts;
     uint32_t  distance_teleports;
     uint32_t  unstuck_teleports;
+    uint32_t  offscreen_teleports;
     uint32_t  focus_orders;
+    uint32_t  defend_orders;
+    uint32_t  defensive_switches;
+    uint32_t  regen_ticks;
+    uint32_t  weapon_switches;
     uint32_t  leash_recalls;
 } GuardRuntime;
 

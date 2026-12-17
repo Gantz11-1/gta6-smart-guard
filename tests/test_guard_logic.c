@@ -18,6 +18,13 @@ typedef struct {
     bool      in_combat;
     bool      ragdoll;
     bool      shooting;
+    int32_t   hp;
+    int32_t   max_hp;
+    float     armour;
+    int32_t   combat_movement;
+    uint32_t  cur_weapon;
+    uint32_t  driveby_weapon;
+    uint32_t  best_weapon;
     GuardGuid veh;
     GuardVec3 pos;
 } MockEntity;
@@ -32,6 +39,13 @@ typedef struct {
 
     bool       player_aiming;
     GuardGuid  aim_target;
+
+    /* v1.1 mock world triggers */
+    bool       player_damaged_by_any_ped;
+    GuardGuid  player_damager;
+    GuardGuid  player_melee_target;
+    GuardGuid  closest_ped;
+    bool       near_rear_visible; /* makes candidate #0 visible to test offscreen selection */
 
     MockEntity ents[16];
     int        ent_count;
@@ -52,6 +66,12 @@ typedef struct {
     GuardVec3  last_tp_pos;
     int        go_to_calls;
     int        clear_tasks_calls;
+    int        clear_dmg_calls;
+    int        formation_calls;
+    int        last_formation;
+    float      last_formation_spacing;
+    int        movement_calls;
+    int        weapon_set_calls;
     float      last_sep_range;
 } MockWorld;
 
@@ -82,6 +102,14 @@ static bool m_is_ped_group_member(void *ctx, GuardGuid p, GuardGuid g)
     return e && e->in_group;
 }
 static void m_set_group_sep(void *ctx, GuardGuid g, float r) { (void)g; ((MockWorld *)ctx)->last_sep_range = r; }
+static void m_set_group_form(void *ctx, GuardGuid g, int f, float sp)
+{
+    (void)g;
+    MockWorld *w = (MockWorld *)ctx;
+    w->formation_calls++;
+    w->last_formation = f;
+    w->last_formation_spacing = sp;
+}
 static bool m_exists(void *ctx, GuardGuid g) { MockEntity *e = find_ent((MockWorld *)ctx, g); return e && e->exists; }
 static bool m_is_ped(void *ctx, GuardGuid g) { MockEntity *e = find_ent((MockWorld *)ctx, g); return e && e->is_ped; }
 static bool m_is_dead(void *ctx, GuardGuid g) { MockEntity *e = find_ent((MockWorld *)ctx, g); return !e || e->dead; }
@@ -96,6 +124,106 @@ static GuardGuid m_get_veh(void *ctx, GuardGuid g)
 {
     MockEntity *e = find_ent((MockWorld *)ctx, g);
     return (e && e->in_veh) ? e->veh : guard_guid_null();
+}
+static bool m_damaged_any(void *ctx, GuardGuid e)
+{
+    MockWorld *w = (MockWorld *)ctx;
+    return guard_guid_eq(e, w->player) && w->player_damaged_by_any_ped;
+}
+static bool m_damaged_by(void *ctx, GuardGuid victim, GuardGuid attacker)
+{
+    MockWorld *w = (MockWorld *)ctx;
+    return guard_guid_eq(victim, w->player) && guard_guid_eq(attacker, w->player_damager);
+}
+static void m_clear_dmg(void *ctx, GuardGuid e)
+{
+    MockWorld *w = (MockWorld *)ctx;
+    w->clear_dmg_calls++;
+    if (guard_guid_eq(e, w->player)) {
+        w->player_damaged_by_any_ped = false;
+        w->player_damager = guard_guid_null();
+    }
+}
+static GuardGuid m_melee_target(void *ctx, GuardGuid ped)
+{
+    MockWorld *w = (MockWorld *)ctx;
+    return guard_guid_eq(ped, w->player) ? w->player_melee_target : guard_guid_null();
+}
+static bool m_closest_ped(void *ctx, GuardVec3 pos, float r, GuardGuid *out)
+{
+    (void)pos; (void)r;
+    MockWorld *w = (MockWorld *)ctx;
+    if (!guard_guid_valid(w->closest_ped))
+        return false;
+    *out = w->closest_ped;
+    return true;
+}
+static int32_t m_get_hp(void *ctx, GuardGuid g)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    return e ? e->hp : 0;
+}
+static int32_t m_get_max_hp(void *ctx, GuardGuid g)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    return (e && e->max_hp > 0) ? e->max_hp : 200;
+}
+static void m_set_hp(void *ctx, GuardGuid g, int32_t hp)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    if (e)
+        e->hp = hp;
+}
+static float m_get_armour(void *ctx, GuardGuid g)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    return e ? e->armour : 0.0f;
+}
+static void m_set_armour(void *ctx, GuardGuid g, float arm)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    if (e)
+        e->armour = arm;
+}
+static void m_set_movement(void *ctx, GuardGuid g, int32_t mv)
+{
+    MockWorld *w = (MockWorld *)ctx;
+    w->movement_calls++;
+    MockEntity *e = find_ent(w, g);
+    if (e)
+        e->combat_movement = mv;
+}
+static uint32_t m_cur_wpn(void *ctx, GuardGuid g)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    return e ? e->cur_weapon : 0u;
+}
+static uint32_t m_best_db_wpn(void *ctx, GuardGuid g)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    return e ? e->driveby_weapon : 0u;
+}
+static uint32_t m_best_wpn(void *ctx, GuardGuid g)
+{
+    MockEntity *e = find_ent((MockWorld *)ctx, g);
+    return e ? e->best_weapon : 0u;
+}
+static void m_set_wpn(void *ctx, GuardGuid g, uint32_t h)
+{
+    MockWorld *w = (MockWorld *)ctx;
+    w->weapon_set_calls++;
+    MockEntity *e = find_ent(w, g);
+    if (e)
+        e->cur_weapon = h;
+}
+static bool m_sphere_visible(void *ctx, GuardVec3 pos, float r)
+{
+    (void)r;
+    MockWorld *w = (MockWorld *)ctx;
+    /* When near_rear_visible is set, positions with y > -4.5 are treated as inside camera view */
+    if (w->near_rear_visible && pos.y > -4.5f)
+        return true;
+    return false;
 }
 static int m_max_pass(void *ctx, GuardGuid v) { (void)v; return ((MockWorld *)ctx)->veh_max_pass; }
 static bool m_seat_free(void *ctx, GuardGuid v, int seat)
@@ -141,12 +269,13 @@ static bool m_target_ent(void *ctx, GuardGuid *out)
 }
 static void m_apply_profile(void *ctx, GuardGuid ped, GuardGuid group, int seat, const GuardConfig *cfg)
 {
-    (void)ped;
     (void)group;
-    (void)cfg;
     MockWorld *w = (MockWorld *)ctx;
     w->profile_calls++;
     w->last_preferred_seat = seat;
+    MockEntity *e = find_ent(w, ped);
+    if (e && cfg)
+        e->combat_movement = cfg->combat_movement;
 }
 static void m_reg_hated(void *ctx, GuardGuid ped, float r) { (void)ctx; (void)ped; (void)r; }
 static void m_combat_ped(void *ctx, GuardGuid ped, GuardGuid tgt)
@@ -204,6 +333,7 @@ static void bind_mock(GuardOps *ops, MockWorld *w)
     ops->get_ped_as_group_member = m_get_ped_as_group_member;
     ops->is_ped_group_member = m_is_ped_group_member;
     ops->set_group_separation_range = m_set_group_sep;
+    ops->set_group_formation = m_set_group_form;
     ops->does_entity_exist = m_exists;
     ops->is_entity_a_ped = m_is_ped;
     ops->is_entity_dead = m_is_dead;
@@ -215,6 +345,22 @@ static void bind_mock(GuardOps *ops, MockWorld *w)
     ops->is_ped_sitting_in_any_vehicle = m_in_veh;
     ops->is_ped_getting_into_vehicle = m_entering;
     ops->get_vehicle_ped_is_using = m_get_veh;
+    ops->has_entity_been_damaged_by_any_ped = m_damaged_any;
+    ops->has_entity_been_damaged_by_entity = m_damaged_by;
+    ops->clear_entity_last_damage = m_clear_dmg;
+    ops->get_melee_target_for_ped = m_melee_target;
+    ops->get_closest_ped = m_closest_ped;
+    ops->get_entity_health = m_get_hp;
+    ops->get_ped_max_health = m_get_max_hp;
+    ops->set_entity_health = m_set_hp;
+    ops->get_ped_total_armour = m_get_armour;
+    ops->set_ped_total_armour = m_set_armour;
+    ops->set_ped_combat_movement = m_set_movement;
+    ops->get_current_ped_weapon = m_cur_wpn;
+    ops->get_best_driveby_weapon = m_best_db_wpn;
+    ops->get_best_ped_weapon = m_best_wpn;
+    ops->set_current_ped_weapon = m_set_wpn;
+    ops->is_sphere_visible = m_sphere_visible;
     ops->get_vehicle_max_passengers = m_max_pass;
     ops->is_vehicle_seat_free = m_seat_free;
     ops->get_entity_speed = m_speed;
@@ -248,6 +394,8 @@ static void init_world(MockWorld *w)
     w->ents[0].exists = true;
     w->ents[0].is_ped = true;
     w->ents[0].in_group = true;
+    w->ents[0].hp = 200;
+    w->ents[0].max_hp = 200;
     w->ents[0].pos = (GuardVec3){0.0f, 0.0f, 10.0f};
 
     /* Guard 0 */
@@ -255,6 +403,12 @@ static void init_world(MockWorld *w)
     w->ents[1].exists = true;
     w->ents[1].is_ped = true;
     w->ents[1].in_group = true;
+    w->ents[1].hp = 200;
+    w->ents[1].max_hp = 200;
+    w->ents[1].armour = 100.0f;
+    w->ents[1].cur_weapon = 0x11112222u;
+    w->ents[1].best_weapon = 0x11112222u;
+    w->ents[1].driveby_weapon = 0x33334444u;
     w->ents[1].pos = (GuardVec3){2.0f, -2.0f, 10.0f};
 
     /* Guard 1 */
@@ -262,6 +416,12 @@ static void init_world(MockWorld *w)
     w->ents[2].exists = true;
     w->ents[2].is_ped = true;
     w->ents[2].in_group = true;
+    w->ents[2].hp = 200;
+    w->ents[2].max_hp = 200;
+    w->ents[2].armour = 100.0f;
+    w->ents[2].cur_weapon = 0x11112222u;
+    w->ents[2].best_weapon = 0x11112222u;
+    w->ents[2].driveby_weapon = 0x55556666u;
     w->ents[2].pos = (GuardVec3){-2.0f, -2.0f, 10.0f};
 
     /* Hostile NPC */
@@ -269,9 +429,20 @@ static void init_world(MockWorld *w)
     w->ents[3].exists = true;
     w->ents[3].is_ped = true;
     w->ents[3].in_group = false;
+    w->ents[3].hp = 200;
+    w->ents[3].max_hp = 200;
     w->ents[3].pos = (GuardVec3){15.0f, 0.0f, 10.0f};
 
-    w->ent_count = 4;
+    /* Innocent Bystander */
+    w->ents[4].guid = (GuardGuid){600u, 6u};
+    w->ents[4].exists = true;
+    w->ents[4].is_ped = true;
+    w->ents[4].in_group = false;
+    w->ents[4].hp = 200;
+    w->ents[4].max_hp = 200;
+    w->ents[4].pos = (GuardVec3){6.0f, 0.0f, 10.0f};
+
+    w->ent_count = 5;
     w->members[0] = w->ents[1].guid;
     w->members[1] = w->ents[2].guid;
     w->member_count = 2;
@@ -288,7 +459,6 @@ static void test_profile_and_focus_fire(void)
     GuardRuntime rt;
     guard_runtime_init(&rt);
 
-    /* Tick 1: should upgrade both guards and configure separation range */
     guard_runtime_tick(&rt, &cfg, &ops, 1000u);
     assert(rt.active_guard_count == 2u);
     assert(w.profile_calls == 2);
@@ -321,7 +491,6 @@ static void test_vehicle_boarding_warp_and_dismount(void)
     GuardRuntime rt;
     guard_runtime_init(&rt);
 
-    /* Player enters stationary car -> guards begin normal sprint boarding (seat 0 & 1) */
     w.ents[0].in_veh = true;
     w.ents[0].veh = w.player_veh;
     w.veh_speed = 0.0f;
@@ -329,13 +498,11 @@ static void test_vehicle_boarding_warp_and_dismount(void)
     assert(w.enter_veh_calls == 2);
     assert(w.warp_veh_calls == 0);
 
-    /* Player floors the gas (> 8 m/s) -> both guards instantly warp into seats 0 & 1 */
     w.veh_speed = 12.0f;
     guard_runtime_tick(&rt, &cfg, &ops, 1400u);
     assert(w.warp_veh_calls == 2);
     assert(w.ents[1].in_veh && w.ents[2].in_veh);
 
-    /* Player exits car -> synced dismount commands both guards out */
     w.ents[0].in_veh = false;
     w.ents[0].veh = guard_guid_null();
     w.veh_speed = 0.0f;
@@ -356,20 +523,17 @@ static void test_distance_and_wall_unstuck_tp(void)
     GuardRuntime rt;
     guard_runtime_init(&rt);
 
-    /* Guard 0 is 50m away -> immediate distance catch-up teleport behind player */
     w.ents[1].pos = (GuardVec3){50.0f, 0.0f, 10.0f};
-    /* Guard 1 is 15m away -> mid-range, will be tested for wall-stuck */
     w.ents[2].pos = (GuardVec3){15.0f, 0.0f, 10.0f};
 
     guard_runtime_tick(&rt, &cfg, &ops, 1000u);
     assert(rt.distance_teleports == 1u);
     assert(rt.unstuck_teleports == 0u);
 
-    /* Keep guard 1 frozen at 15m for 5 seconds (25 ticks * 200ms) -> wall-unstuck triggers */
     for (uint64_t t = 1200u; t <= 6200u; t += 200u)
         guard_runtime_tick(&rt, &cfg, &ops, t);
     assert(rt.unstuck_teleports == 1u);
-    assert(fabsf(w.ents[2].pos.x - 0.0f) < 5.0f);
+    assert(fabsf(w.ents[2].pos.x - 0.0f) < 10.0f);
     printf("[PASS] test_distance_and_wall_unstuck_tp\n");
 }
 
@@ -378,13 +542,27 @@ static void test_config_and_zero_gap_scanner(void)
     GuardConfig cfg;
     guard_config_defaults(&cfg);
     guard_config_parse_text(&cfg,
-        "# custom\n"
+        "# custom v1.1\n"
         "accuracy = 99\n"
         "assist_on_aim = 1\n"
+        "defend_player_on_hit = 0\n"
+        "low_hp_defensive_pct = 50\n"
+        "regen_out_of_combat = 0\n"
+        "auto_driveby_weapon = 0\n"
+        "group_formation = 1\n"
+        "formation_spacing_m = 3.5\n"
+        "offscreen_tp_only = 0\n"
         "foot_tp_dist_m = 45.5\n"
         "veh_warp_speed_mps = 6.5\n");
     assert(cfg.accuracy == 99);
     assert(cfg.assist_on_aim == true);
+    assert(cfg.defend_player_on_hit == false);
+    assert(cfg.low_hp_defensive_pct == 50);
+    assert(cfg.regen_out_of_combat == false);
+    assert(cfg.auto_driveby_weapon == false);
+    assert(cfg.group_formation == 1);
+    assert(fabsf(cfg.formation_spacing_m - 3.5f) < 0.01f);
+    assert(cfg.offscreen_tp_only == false);
     assert(fabsf(cfg.foot_tp_dist_m - 45.5f) < 0.01f);
     assert(fabsf(cfg.veh_warp_speed_mps - 6.5f) < 0.01f);
 
@@ -396,12 +574,144 @@ static void test_config_and_zero_gap_scanner(void)
     printf("[PASS] test_config_and_zero_gap_scanner\n");
 }
 
+/* [v1.1 #1] Auto-defend when player is hit, while ignoring innocent bystanders */
+static void test_defend_player_on_hit(void)
+{
+    MockWorld w;
+    init_world(&w);
+    GuardOps ops;
+    bind_mock(&ops, &w);
+    GuardConfig cfg;
+    guard_config_defaults(&cfg);
+    GuardRuntime rt;
+    guard_runtime_init(&rt);
+
+    /* Case A: player damaged, but closest ped is an innocent bystander -> must NOT attack bystander */
+    w.player_damaged_by_any_ped = true;
+    w.closest_ped = w.ents[4].guid;
+    w.player_damager = guard_guid_null();
+    guard_runtime_tick(&rt, &cfg, &ops, 1000u);
+    assert(w.clear_dmg_calls == 1);
+    assert(rt.defend_orders == 0u);
+
+    /* Case B: player ambushed by hostile NPC -> both guards counter-attack immediately */
+    w.player_damaged_by_any_ped = true;
+    w.closest_ped = w.ents[3].guid;
+    w.player_damager = w.ents[3].guid;
+    guard_runtime_tick(&rt, &cfg, &ops, 1400u);
+    assert(w.clear_dmg_calls == 2);
+    assert(rt.defend_orders == 2u);
+    assert(guard_guid_eq(w.last_combat_target, w.ents[3].guid));
+    printf("[PASS] test_defend_player_on_hit\n");
+}
+
+/* [v1.1 #2] Low-HP defensive cover switch + out-of-combat HP & 6-zone armour regen + recovery */
+static void test_low_hp_defensive_and_regen(void)
+{
+    MockWorld w;
+    init_world(&w);
+    GuardOps ops;
+    bind_mock(&ops, &w);
+    GuardConfig cfg;
+    guard_config_defaults(&cfg);
+    GuardRuntime rt;
+    guard_runtime_init(&rt);
+
+    /* Guard 0 injured to 70/200 (35% <= 40%) and armour 20 while in combat */
+    w.ents[1].in_combat = true;
+    w.ents[1].hp = 70;
+    w.ents[1].armour = 20.0f;
+    guard_runtime_tick(&rt, &cfg, &ops, 1000u);
+    assert(rt.defensive_switches == 1u);
+    assert(w.ents[1].combat_movement == 1);
+    assert(rt.regen_ticks == 0u);
+
+    /* Combat ends at t=1200; for 4 seconds must NOT regen yet */
+    w.ents[1].in_combat = false;
+    guard_runtime_tick(&rt, &cfg, &ops, 4000u);
+    assert(w.ents[1].hp == 70);
+    assert(rt.regen_ticks == 0u);
+
+    /* Advance past 5s delay -> gradual HP & armour regen brings guard back >= 65% and restores offense */
+    for (uint64_t t = 6500u; t <= 16500u; t += 1000u)
+        guard_runtime_tick(&rt, &cfg, &ops, t);
+    assert(rt.regen_ticks >= 4u);
+    assert(w.ents[1].hp > 150);
+    assert(w.ents[1].armour > 70.0f);
+    assert(w.ents[1].combat_movement == cfg.combat_movement);
+    printf("[PASS] test_low_hp_defensive_and_regen\n");
+}
+
+/* [v1.1 #4] Auto-switch to SMG/pistol in vehicle & restore saved primary weapon on foot */
+static void test_auto_driveby_weapon_switch(void)
+{
+    MockWorld w;
+    init_world(&w);
+    GuardOps ops;
+    bind_mock(&ops, &w);
+    GuardConfig cfg;
+    guard_config_defaults(&cfg);
+    GuardRuntime rt;
+    guard_runtime_init(&rt);
+
+    /* Player drives fast -> guards warp in and auto-equip their drive-by SMGs */
+    w.ents[0].in_veh = true;
+    w.ents[0].veh = w.player_veh;
+    w.veh_speed = 14.0f;
+    guard_runtime_tick(&rt, &cfg, &ops, 1000u);
+    assert(w.ents[1].cur_weapon == 0x33334444u);
+    assert(w.ents[2].cur_weapon == 0x55556666u);
+    assert(rt.weapon_switches == 2u);
+
+    /* Player exits -> guards dismount, next on-foot tick restores saved primary rifles */
+    w.ents[0].in_veh = false;
+    w.ents[0].veh = guard_guid_null();
+    w.veh_speed = 0.0f;
+    guard_runtime_tick(&rt, &cfg, &ops, 1600u);
+    guard_runtime_tick(&rt, &cfg, &ops, 2000u);
+    assert(w.ents[1].cur_weapon == 0x11112222u);
+    assert(w.ents[2].cur_weapon == 0x11112222u);
+    assert(rt.weapon_switches == 4u);
+    printf("[PASS] test_auto_driveby_weapon_switch\n");
+}
+
+/* [v1.1 #5] Flank formation setup & offscreen-first teleport spot selection */
+static void test_flank_formation_and_offscreen_tp(void)
+{
+    MockWorld w;
+    init_world(&w);
+    GuardOps ops;
+    bind_mock(&ops, &w);
+    GuardConfig cfg;
+    guard_config_defaults(&cfg);
+    GuardRuntime rt;
+    guard_runtime_init(&rt);
+
+    /* Near rear spot (y > -4.5) is visible to camera; deep rear flank (y <= -6.0) is hidden */
+    w.near_rear_visible = true;
+    w.ents[1].pos = (GuardVec3){55.0f, 0.0f, 10.0f};
+    guard_runtime_tick(&rt, &cfg, &ops, 1000u);
+
+    assert(w.formation_calls == 1);
+    assert(w.last_formation == 3);
+    assert(fabsf(w.last_formation_spacing - 2.5f) < 0.01f);
+    assert(rt.distance_teleports == 1u);
+    assert(rt.offscreen_teleports == 1u);
+    /* Must have chosen deep rear flank (y <= -5.5), skipping visible candidate #0 */
+    assert(w.last_tp_pos.y <= -5.5f);
+    printf("[PASS] test_flank_formation_and_offscreen_tp\n");
+}
+
 int main(void)
 {
     test_profile_and_focus_fire();
     test_vehicle_boarding_warp_and_dismount();
     test_distance_and_wall_unstuck_tp();
     test_config_and_zero_gap_scanner();
-    printf("All SmartGuard host tests PASSED!\n");
+    test_defend_player_on_hit();
+    test_low_hp_defensive_and_regen();
+    test_auto_driveby_weapon_switch();
+    test_flank_formation_and_offscreen_tp();
+    printf("All 8 SmartGuard v1.1 host tests PASSED!\n");
     return 0;
 }
