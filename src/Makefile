@@ -69,7 +69,7 @@ ps5: $(ELF)
 
 $(ELF): ps5_main.c ps5_injector.c guard_natives.c guard_logic.c guard_config.c $(HEADERS) $(CAVE_BLOB_HDR) $(SDK_DEP) Makefile | $(BUILD)
 	$(PS5_CC) -std=gnu11 -Wall -Wextra -Werror -O2 -I. -I$(BUILD) \
-		ps5_main.c ps5_injector.c guard_natives.c guard_logic.c guard_config.c -lm -o $@
+		ps5_main.c ps5_injector.c guard_natives.c guard_logic.c guard_config.c -o $@
 
 inspect: $(ELF) $(BUILD)/guard_cave.elf
 	file $(ELF)

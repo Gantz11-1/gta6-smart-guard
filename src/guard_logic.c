@@ -1,5 +1,4 @@
 #include "guard_logic.h"
-#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -13,12 +12,28 @@
 #define LEASH_COOLDOWN_MS       2000u
 #define STUCK_MOVE_EPS_M        0.60f
 
+static float pure_sqrtf(float x)
+{
+    if (x <= 0.0f)
+        return 0.0f;
+    uint32_t i = 0u;
+    memcpy(&i, &x, sizeof(i));
+    i = (i >> 1) + UINT32_C(0x1FC00000);
+    float y = 0.0f;
+    memcpy(&y, &i, sizeof(y));
+    y = 0.5f * (y + x / y);
+    y = 0.5f * (y + x / y);
+    y = 0.5f * (y + x / y);
+    y = 0.5f * (y + x / y);
+    return y;
+}
+
 static float dist3(GuardVec3 a, GuardVec3 b)
 {
     float dx = a.x - b.x;
     float dy = a.y - b.y;
     float dz = a.z - b.z;
-    return sqrtf(dx * dx + dy * dy + dz * dz);
+    return pure_sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
 void guard_runtime_init(GuardRuntime *rt)
